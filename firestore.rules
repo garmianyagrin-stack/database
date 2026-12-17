@@ -1,0 +1,672 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLoginAliasId(id) {
+      return id is string && id.size() >= 7 && id.size() <= 45 && id.matches('^(rep|asst)__[a-z0-9._-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && t.size() == 5 && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidMediaUrl(url) {
+      return url is string && (
+        url.size() == 0
+        || (url.size() <= 600 && url.matches('^https://[^\\s]+$'))
+        || (
+          url.size() <= 65000
+          && (
+            (url.size() > 23 && url[0:23] == 'data:image/webp;base64,')
+            || (url.size() > 23 && url[0:23] == 'data:image/jpeg;base64,')
+            || (url.size() > 22 && url[0:22] == 'data:image/png;base64,')
+          )
+        )
+      );
+    }
+
+    function isVerifiedAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'garmianyagrin@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        isVerifiedAdminEmail()
+        || (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+        )
+      );
+    }
+
+    function isActiveAssistant() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'assistant'
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || isActiveAssistant();
+    }
+
+    function isActiveRep() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/representatives/$(request.auth.uid))
+        && get(/databases/$(database)/documents/representatives/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isPeriodOpen(workingDate) {
+      return !exists(/databases/$(database)/documents/daily_periods/$(workingDate))
+        || get(/databases/$(database)/documents/daily_periods/$(workingDate)).data.isClosed == false;
+    }
+
+    function repCanOrderCity(cityId) {
+      let repData = get(/databases/$(database)/documents/representatives/$(request.auth.uid)).data;
+      return ('assignedCities' in repData)
+        && repData.assignedCities is list
+        && cityId in repData.assignedCities;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidAdminProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'username', 'fullName', 'role', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'authEmail', 'username', 'fullName', 'role', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('authEmail' in data) || (data.authEmail is string && data.authEmail.size() >= 3 && data.authEmail.size() <= 120))
+        && data.username is string && data.username.size() <= 30
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
+        && data.role in ['super_admin', 'assistant']
+        && data.status in ['active', 'suspended', 'inactive']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepresentative(data) {
+      return data.keys().hasAll(['uid', 'username', 'fullName', 'phone', 'region', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'authEmail', 'fullName', 'phone', 'region', 'assignedCities', 'assignedBrands', 'whatsappGroupLink', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 30 && data.username.matches('^[a-zA-Z0-9._-]+$')
+        && (!('authEmail' in data) || (data.authEmail is string && data.authEmail.size() >= 3 && data.authEmail.size() <= 120))
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.phone is string && data.phone.size() <= 25
+        && data.region is string && data.region.size() <= 60
+        && (!('assignedCities' in data) || (data.assignedCities is list && data.assignedCities.size() <= 50 && (data.assignedCities.size() == 0 || isValidId(data.assignedCities[0]))))
+        && (!('assignedBrands' in data) || (data.assignedBrands is list && data.assignedBrands.size() <= 50 && (data.assignedBrands.size() == 0 || isValidId(data.assignedBrands[0]))))
+        && (!('whatsappGroupLink' in data) || (data.whatsappGroupLink is string && data.whatsappGroupLink.size() <= 300 && (data.whatsappGroupLink.size() == 0 || data.whatsappGroupLink.matches('^https://[^\\s]+$'))))
+        && data.status in ['active', 'suspended', 'inactive']
+        && data.notes is string && data.notes.size() <= 300
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCity(data) {
+      return data.keys().hasAll(['name', 'normalizedName', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'normalizedName', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 80
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrand(data) {
+      return data.keys().hasAll(['name', 'normalizedName', 'isActive', 'sortOrder', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'normalizedName', 'logoUrl', 'isActive', 'sortOrder', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 80
+        && (!('logoUrl' in data) || isValidMediaUrl(data.logoUrl))
+        && data.isActive is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['brandId', 'brandName', 'name', 'normalizedKey', 'unit', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['brandId', 'brandName', 'name', 'name_ar', 'name_bad', 'productType', 'imageUrl', 'normalizedKey', 'unit', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.brandId)
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('name_ar' in data) || (data.name_ar is string && data.name_ar.size() <= 120))
+        && (!('name_bad' in data) || (data.name_bad is string && data.name_bad.size() <= 120))
+        && (!('productType' in data) || (data.productType is string && data.productType.size() <= 40))
+        && (!('imageUrl' in data) || isValidMediaUrl(data.imageUrl))
+        && data.normalizedKey is string && data.normalizedKey.size() >= 1 && data.normalizedKey.size() <= 220
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductTypeDef(item) {
+      return item is map
+        && item.keys().hasAll(['key', 'name'])
+        && item.keys().hasOnly(['key', 'name', 'name_ar', 'name_bad'])
+        && item.key is string && item.key.size() >= 1 && item.key.size() <= 40
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 40
+        && (!('name_ar' in item) || (item.name_ar is string && item.name_ar.size() <= 40))
+        && (!('name_bad' in item) || (item.name_bad is string && item.name_bad.size() <= 40));
+    }
+
+    function isValidGlobalSettings(data) {
+      return data.keys().hasAll(['adminWhatsappNumber', 'companyName', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['adminWhatsappNumber', 'companyName', 'whatsappWebhookUrl', 'whatsappDefaultGroupLink', 'whatsappMessageTemplate', 'whatsappItemTemplate', 'whatsappAutoSendMode', 'orderScheduleEnabled', 'orderOpenTime', 'orderCloseTime', 'productTypes', 'updatedBy', 'updatedAt'])
+        && data.adminWhatsappNumber is string && data.adminWhatsappNumber.size() <= 20 && (data.adminWhatsappNumber.size() == 0 || (data.adminWhatsappNumber.size() >= 7 && data.adminWhatsappNumber.matches('^\\+?[0-9]{7,18}$')))
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 80
+        && (!('whatsappWebhookUrl' in data) || (data.whatsappWebhookUrl is string && data.whatsappWebhookUrl.size() <= 300 && (data.whatsappWebhookUrl.size() == 0 || data.whatsappWebhookUrl.matches('^https://[^\\s]+$'))))
+        && (!('whatsappDefaultGroupLink' in data) || (data.whatsappDefaultGroupLink is string && data.whatsappDefaultGroupLink.size() <= 300 && (data.whatsappDefaultGroupLink.size() == 0 || data.whatsappDefaultGroupLink.matches('^https://[^\\s]+$'))))
+        && (!('whatsappMessageTemplate' in data) || (data.whatsappMessageTemplate is string && data.whatsappMessageTemplate.size() <= 1500))
+        && (!('whatsappItemTemplate' in data) || (data.whatsappItemTemplate is string && data.whatsappItemTemplate.size() <= 300))
+        && (!('whatsappAutoSendMode' in data) || data.whatsappAutoSendMode in ['auto_group', 'auto_prefilled', 'copy_only', 'off', 'auto_group_paste'])
+        && (!('orderScheduleEnabled' in data) || data.orderScheduleEnabled is bool)
+        && (!('orderOpenTime' in data) || isValidTimeStr(data.orderOpenTime))
+        && (!('orderCloseTime' in data) || isValidTimeStr(data.orderCloseTime))
+        && (!('productTypes' in data) || (data.productTypes is list && data.productTypes.size() <= 30 && (data.productTypes.size() == 0 || isValidProductTypeDef(data.productTypes[0]))))
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyPeriod(data) {
+      return data.keys().hasAll(['workingDate', 'isClosed', 'note', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['workingDate', 'isClosed', 'note', 'updatedBy', 'updatedAt'])
+        && isValidDateStr(data.workingDate)
+        && data.isClosed is bool
+        && data.note is string && data.note.size() <= 200
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmissionItem(item) {
+      return item is map
+        && item.keys().hasAll(['productId', 'productName', 'brandId', 'brandName', 'unit', 'quantity'])
+        && item.keys().hasOnly(['productId', 'productName', 'brandId', 'brandName', 'unit', 'quantity'])
+        && isValidId(item.productId)
+        && item.productName is string && item.productName.size() >= 1 && item.productName.size() <= 120
+        && isValidId(item.brandId)
+        && item.brandName is string && item.brandName.size() >= 1 && item.brandName.size() <= 80
+        && item.unit is string && item.unit.size() >= 1 && item.unit.size() <= 30
+        && item.quantity is number && item.quantity > 0 && item.quantity <= 1000000;
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().hasAll(['repId', 'repName', 'repUsername', 'workingDate', 'status', 'items', 'totalQuantity', 'itemCount', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['repId', 'repName', 'repUsername', 'cityId', 'cityName', 'workingDate', 'status', 'items', 'totalQuantity', 'itemCount', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.repId)
+        && data.repName is string && data.repName.size() >= 1 && data.repName.size() <= 80
+        && data.repUsername is string && data.repUsername.size() >= 3 && data.repUsername.size() <= 30 && data.repUsername.matches('^[a-zA-Z0-9._-]+$')
+        && (!('cityId' in data) || isValidId(data.cityId))
+        && (!('cityName' in data) || (data.cityName is string && data.cityName.size() >= 1 && data.cityName.size() <= 80))
+        && isValidDateStr(data.workingDate)
+        && data.status in ['submitted', 'updated', 'approved', 'locked']
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 150
+        && isValidSubmissionItem(data.items[0])
+        && data.totalQuantity is number && data.totalQuantity > 0 && data.totalQuantity <= 100000000
+        && data.itemCount is number && data.itemCount == data.items.size()
+        && data.note is string && data.note.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'actorId', 'actorName', 'actorRole', 'itemCount', 'totalQuantity', 'summary', 'timestamp'])
+        && data.keys().hasOnly(['action', 'actorId', 'actorName', 'actorRole', 'itemCount', 'totalQuantity', 'summary', 'timestamp'])
+        && data.action in ['created', 'updated', 'status_changed']
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.actorRole in ['admin', 'rep']
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 150
+        && data.totalQuantity is number && data.totalQuantity > 0 && data.totalQuantity <= 100000000
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.timestamp is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['type', 'repId', 'repName', 'cityId', 'cityName', 'workingDate', 'submissionId', 'itemCount', 'totalQuantity', 'message', 'readBy', 'createdAt'])
+        && data.keys().hasOnly(['type', 'repId', 'repName', 'cityId', 'cityName', 'workingDate', 'submissionId', 'itemCount', 'totalQuantity', 'message', 'readBy', 'createdAt'])
+        && data.type in ['new_submission', 'updated_submission']
+        && isValidId(data.repId)
+        && data.repName is string && data.repName.size() >= 1 && data.repName.size() <= 80
+        && isValidId(data.cityId)
+        && data.cityName is string && data.cityName.size() >= 1 && data.cityName.size() <= 80
+        && isValidDateStr(data.workingDate)
+        && isValidId(data.submissionId)
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 150
+        && data.totalQuantity is number && data.totalQuantity > 0 && data.totalQuantity <= 100000000
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
+        && data.readBy is list && data.readBy.size() <= 20 && (data.readBy.size() == 0 || isValidId(data.readBy[0]))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserPreference(data) {
+      return data.keys().hasAll(['soundId', 'volume', 'updatedAt'])
+        && data.keys().hasOnly(['soundId', 'volume', 'language', 'updatedAt'])
+        && data.soundId in ['chime', 'bell', 'alert', 'pulse', 'melody', 'silent']
+        && data.volume is number && data.volume >= 0 && data.volume <= 100
+        && (!('language' in data) || data.language in ['ckb', 'ar', 'kmr'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountCredential(data) {
+      return data.keys().hasAll(['uid', 'accountType', 'username', 'authEmail', 'password', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'accountType', 'username', 'authEmail', 'password', 'updatedBy', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.accountType in ['rep', 'assistant']
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 30 && data.username.matches('^[a-zA-Z0-9._-]+$')
+        && data.authEmail is string && data.authEmail.size() >= 5 && data.authEmail.size() <= 120
+        && data.password is string && data.password.size() >= 6 && data.password.size() <= 128
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoginAlias(data) {
+      return data.keys().hasAll(['uid', 'role', 'authEmail', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'authEmail', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.role in ['rep', 'assistant']
+        && data.authEmail is string && data.authEmail.size() >= 5 && data.authEmail.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isSignedIn() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isSignedIn()
+        && isValidAdminProfile(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isVerifiedAdminEmail() && request.auth.uid == adminId && incoming().role == 'super_admin' && incoming().status == 'active' && incoming().createdBy == adminId)
+          || (isSuperAdmin() && incoming().role == 'assistant' && incoming().createdBy == request.auth.uid)
+        );
+      allow update: if isValidId(adminId)
+        && isSignedIn()
+        && isValidAdminProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isVerifiedAdminEmail()
+            && request.auth.uid == adminId
+            && incoming().role == 'super_admin'
+            && incoming().status == 'active'
+          )
+          || (
+            isSuperAdmin()
+            && existing().role == 'assistant'
+            && incoming().role == 'assistant'
+            && incoming().createdBy == existing().createdBy
+            && incoming().username.size() >= 3
+            && incoming().username.matches('^[a-zA-Z0-9._-]+$')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'authEmail', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(adminId)
+        && isSuperAdmin()
+        && adminId != request.auth.uid
+        && existing().role == 'assistant';
+    }
+
+    match /representatives/{repId} {
+      allow get: if isValidId(repId) && (isAdmin() || (isSignedIn() && request.auth.uid == repId));
+      allow list: if isAdmin();
+      allow create: if isValidId(repId)
+        && isAdmin()
+        && isValidRepresentative(incoming())
+        && ('assignedCities' in incoming())
+        && ('assignedBrands' in incoming())
+        && incoming().uid == repId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(repId)
+        && isAdmin()
+        && isValidRepresentative(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'authEmail', 'fullName', 'phone', 'region', 'assignedCities', 'assignedBrands', 'whatsappGroupLink', 'status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(repId) && isAdmin();
+    }
+
+    match /cities/{cityId} {
+      allow get: if isValidId(cityId) && (isAdmin() || (isActiveRep() && existing().isActive == true));
+      allow list: if isAdmin() || (isActiveRep() && resource.data.isActive == true);
+      allow create: if isValidId(cityId)
+        && isAdmin()
+        && isValidCity(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cityId)
+        && isAdmin()
+        && isValidCity(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(cityId) && isAdmin();
+    }
+
+    match /brands/{brandId} {
+      allow get: if isValidId(brandId) && (isAdmin() || (isActiveRep() && existing().isActive == true));
+      allow list: if isAdmin() || (isActiveRep() && resource.data.isActive == true);
+      allow create: if isValidId(brandId)
+        && isAdmin()
+        && isValidBrand(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(brandId)
+        && isAdmin()
+        && isValidBrand(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'logoUrl', 'isActive', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(brandId) && isAdmin();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (isAdmin() || (isActiveRep() && existing().isActive == true));
+      allow list: if isAdmin() || (isActiveRep() && resource.data.isActive == true);
+      allow create: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming())
+        && exists(/databases/$(database)/documents/brands/$(incoming().brandId))
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming())
+        && exists(/databases/$(database)/documents/brands/$(incoming().brandId))
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brandId', 'brandName', 'name', 'name_ar', 'name_bad', 'productType', 'imageUrl', 'normalizedKey', 'unit', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'global' && (isAdmin() || isActiveRep());
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && settingId == 'global'
+        && isAdmin()
+        && isValidGlobalSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && settingId == 'global'
+        && isAdmin()
+        && isValidGlobalSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['adminWhatsappNumber', 'companyName', 'whatsappWebhookUrl', 'whatsappDefaultGroupLink', 'whatsappMessageTemplate', 'whatsappItemTemplate', 'whatsappAutoSendMode', 'orderScheduleEnabled', 'orderOpenTime', 'orderCloseTime', 'productTypes', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(settingId) && settingId == 'global' && isAdmin();
+    }
+
+    match /daily_periods/{workingDate} {
+      allow get: if isValidDateStr(workingDate) && (isAdmin() || isActiveRep());
+      allow list: if isAdmin();
+      allow create: if isValidDateStr(workingDate)
+        && isAdmin()
+        && isValidDailyPeriod(incoming())
+        && incoming().workingDate == workingDate
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDateStr(workingDate)
+        && isAdmin()
+        && isValidDailyPeriod(incoming())
+        && incoming().workingDate == existing().workingDate
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isClosed', 'note', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidDateStr(workingDate) && isAdmin();
+    }
+
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        isAdmin()
+        || (isActiveRep() && existing().repId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isActiveRep() && resource.data.repId == request.auth.uid);
+
+      allow create: if isValidId(submissionId)
+        && isSignedIn()
+        && isValidSubmission(incoming())
+        && ('cityId' in incoming())
+        && ('cityName' in incoming())
+        && exists(/databases/$(database)/documents/cities/$(incoming().cityId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isActiveRep()
+            && incoming().repId == request.auth.uid
+            && incoming().status == 'submitted'
+            && isPeriodOpen(incoming().workingDate)
+            && repCanOrderCity(incoming().cityId)
+          )
+        );
+
+      allow update: if isValidId(submissionId)
+        && isSignedIn()
+        && isValidSubmission(incoming())
+        && incoming().repId == existing().repId
+        && incoming().workingDate == existing().workingDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['cityId', 'cityName', 'status', 'items', 'totalQuantity', 'itemCount', 'note', 'updatedAt'])
+          )
+          || (
+            isActiveRep()
+            && existing().repId == request.auth.uid
+            && !(existing().status in ['approved', 'locked'])
+            && incoming().status == 'updated'
+            && isPeriodOpen(existing().workingDate)
+            && ('cityId' in incoming())
+            && ('cityName' in incoming())
+            && exists(/databases/$(database)/documents/cities/$(incoming().cityId))
+            && repCanOrderCity(incoming().cityId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['repName', 'repUsername', 'cityId', 'cityName', 'status', 'items', 'totalQuantity', 'itemCount', 'note', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(submissionId) && (
+        isAdmin()
+        || (
+          isActiveRep()
+          && existing().repId == request.auth.uid
+          && !(existing().status in ['approved', 'locked'])
+          && isPeriodOpen(existing().workingDate)
+        )
+      );
+
+      match /audit_logs/{logId} {
+        allow get, list: if isValidId(submissionId) && (
+          isAdmin()
+          || (
+            isActiveRep()
+            && exists(/databases/$(database)/documents/submissions/$(submissionId))
+            && get(/databases/$(database)/documents/submissions/$(submissionId)).data.repId == request.auth.uid
+          )
+        );
+        allow create: if isValidId(submissionId)
+          && isValidId(logId)
+          && isSignedIn()
+          && isValidAuditLog(incoming())
+          && incoming().actorId == request.auth.uid
+          && incoming().timestamp == request.time
+          && existsAfter(/databases/$(database)/documents/submissions/$(submissionId))
+          && (
+            (isAdmin() && incoming().actorRole == 'admin')
+            || (
+              isActiveRep()
+              && incoming().actorRole == 'rep'
+              && getAfter(/databases/$(database)/documents/submissions/$(submissionId)).data.repId == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(submissionId) && isValidId(logId) && (
+          isAdmin()
+          || (
+            isActiveRep()
+            && exists(/databases/$(database)/documents/submissions/$(submissionId))
+            && get(/databases/$(database)/documents/submissions/$(submissionId)).data.repId == request.auth.uid
+            && !(get(/databases/$(database)/documents/submissions/$(submissionId)).data.status in ['approved', 'locked'])
+            && isPeriodOpen(get(/databases/$(database)/documents/submissions/$(submissionId)).data.workingDate)
+          )
+        );
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notificationId)
+        && isActiveRep()
+        && isValidNotification(incoming())
+        && incoming().repId == request.auth.uid
+        && incoming().readBy.size() == 0
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/submissions/$(incoming().submissionId))
+        && getAfter(/databases/$(database)/documents/submissions/$(incoming().submissionId)).data.repId == request.auth.uid;
+      allow update: if isValidId(notificationId)
+        && isAdmin()
+        && isValidNotification(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['readBy']);
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    match /user_preferences/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && request.auth.uid == userId
+        && (isAdmin() || isActiveRep())
+        && isValidUserPreference(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && request.auth.uid == userId
+        && (isAdmin() || isActiveRep())
+        && isValidUserPreference(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['soundId', 'volume', 'language', 'updatedAt']);
+      allow delete: if isValidId(userId) && isSignedIn() && request.auth.uid == userId && (isAdmin() || isActiveRep());
+    }
+
+    match /account_credentials/{targetUid} {
+      allow get: if isValidId(targetUid) && (
+        isSuperAdmin()
+        || (isActiveAssistant() && existing().accountType == 'rep')
+      );
+      allow list: if isSuperAdmin()
+        || (isActiveAssistant() && resource.data.accountType == 'rep');
+      allow create: if isValidId(targetUid)
+        && isSignedIn()
+        && isValidAccountCredential(incoming())
+        && incoming().uid == targetUid
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().updatedBy == request.auth.uid)
+          || (isActiveAssistant() && incoming().accountType == 'rep' && incoming().updatedBy == request.auth.uid)
+          || (
+            request.auth.uid == targetUid
+            && incoming().updatedBy == request.auth.uid
+            && (
+              (incoming().accountType == 'rep' && isActiveRep())
+              || (incoming().accountType == 'assistant' && isActiveAssistant())
+            )
+          )
+        );
+      allow update: if isValidId(targetUid)
+        && isSignedIn()
+        && isValidAccountCredential(incoming())
+        && incoming().uid == existing().uid
+        && incoming().accountType == existing().accountType
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'authEmail', 'password', 'updatedBy', 'updatedAt'])
+        && (
+          isSuperAdmin()
+          || (isActiveAssistant() && existing().accountType == 'rep')
+        );
+      allow delete: if isValidId(targetUid) && (
+        isSuperAdmin()
+        || (isActiveAssistant() && existing().accountType == 'rep')
+      );
+    }
+
+    match /login_aliases/{aliasId} {
+      allow get: if isValidLoginAliasId(aliasId);
+      allow list: if isAdmin();
+      allow create: if isValidLoginAliasId(aliasId)
+        && isSignedIn()
+        && isValidLoginAlias(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isActiveAssistant() && incoming().role == 'rep')
+        );
+      allow update: if isValidLoginAliasId(aliasId)
+        && isSignedIn()
+        && isValidLoginAlias(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isActiveAssistant() && existing().role == 'rep' && incoming().role == 'rep')
+        );
+      allow delete: if isValidLoginAliasId(aliasId) && (
+        isSuperAdmin()
+        || (isActiveAssistant() && existing().role == 'rep')
+      );
+    }
+  }
+}

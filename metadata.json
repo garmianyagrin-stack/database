@@ -1,0 +1,6 @@
+{
+  "name": "شەهریار ستۆریج | Shahriyar Storage",
+  "description": "سیستەمی ناوەندی بەڕێوەبردن و کۆکردنەوەی داواکاری ڕۆژانەی بەرهەمەکان بۆ شەهریار ستۆریج",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

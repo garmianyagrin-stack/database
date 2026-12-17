@@ -1,0 +1,279 @@
+{
+  "entities": {
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Primary administrator and assistant administrator account records.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "authEmail": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "assistant"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "inactive"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "username", "fullName", "role", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Representative": {
+      "title": "Representative",
+      "description": "Sales representative account profile and status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-zA-Z0-9._-]+$" },
+        "authEmail": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 25 },
+        "region": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "assignedCities": { "type": "array", "description": "City IDs assigned to representative territory (max 50)." },
+        "assignedBrands": { "type": "array", "description": "Brand IDs assigned to representative (max 50)." },
+        "whatsappGroupLink": { "type": "string", "minLength": 0, "maxLength": 300, "pattern": "^$|^https://[^\\s]+$" },
+        "status": { "type": "string", "enum": ["active", "suspended", "inactive"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "fullName", "phone", "region", "status", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Central product brand entity.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "normalizedName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "logoUrl": { "type": "string", "minLength": 0, "maxLength": 65000 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "normalizedName", "isActive", "sortOrder", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Central catalog product belonging to a brand.",
+      "type": "object",
+      "properties": {
+        "brandId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "name_ar": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "name_bad": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "productType": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 65000 },
+        "normalizedKey": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandId", "brandName", "name", "normalizedKey", "unit", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "GlobalSettings": {
+      "title": "GlobalSettings",
+      "description": "Central system settings including administrator WhatsApp destination and daily order registration schedule.",
+      "type": "object",
+      "properties": {
+        "adminWhatsappNumber": { "type": "string", "minLength": 0, "maxLength": 20, "pattern": "^$|^\\+?[0-9]{7,18}$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "whatsappWebhookUrl": { "type": "string", "minLength": 0, "maxLength": 300, "pattern": "^$|^https://[^\\s]+$" },
+        "whatsappDefaultGroupLink": { "type": "string", "minLength": 0, "maxLength": 300, "pattern": "^$|^https://[^\\s]+$" },
+        "whatsappMessageTemplate": { "type": "string", "minLength": 0, "maxLength": 1500 },
+        "whatsappItemTemplate": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "whatsappAutoSendMode": { "type": "string", "enum": ["auto_group", "auto_prefilled", "copy_only", "off", "auto_group_paste"] },
+        "orderScheduleEnabled": { "type": "boolean" },
+        "orderOpenTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "orderCloseTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "productTypes": { "type": "array", "description": "Bounded list of up to 30 editable multilingual product type definitions (key, name, name_ar, name_bad)." },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminWhatsappNumber", "companyName", "updatedBy", "updatedAt"]
+    },
+    "DailyPeriod": {
+      "title": "DailyPeriod",
+      "description": "Daily submission period open/closed state per working date.",
+      "type": "object",
+      "properties": {
+        "workingDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "isClosed": { "type": "boolean" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workingDate", "isClosed", "note", "updatedBy", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Representative daily product demand submission.",
+      "type": "object",
+      "properties": {
+        "repId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "repUsername": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-zA-Z0-9._-]+$" },
+        "cityId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cityName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "workingDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["submitted", "updated", "approved", "locked"] },
+        "items": { "type": "array", "description": "Bounded list of 1 to 150 product demand line items." },
+        "totalQuantity": { "type": "number" },
+        "itemCount": { "type": "number" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["repId", "repName", "repUsername", "cityId", "cityName", "workingDate", "status", "items", "totalQuantity", "itemCount", "note", "createdAt", "updatedAt"]
+    },
+    "City": {
+      "title": "City",
+      "description": "Registered city managed in settings.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "normalizedName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "normalizedName", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time notification sent to administrators when a representative submits an order.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["new_submission", "updated_submission"] },
+        "repId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "cityId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cityName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "workingDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemCount": { "type": "number" },
+        "totalQuantity": { "type": "number" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "readBy": { "type": "array", "description": "Admin UIDs that have read the notification (max 20)." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "repId", "repName", "cityId", "cityName", "workingDate", "submissionId", "itemCount", "totalQuantity", "message", "readBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable submission audit history entry.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["created", "updated", "status_changed"] },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actorRole": { "type": "string", "enum": ["admin", "rep"] },
+        "itemCount": { "type": "number" },
+        "totalQuantity": { "type": "number" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "actorId", "actorName", "actorRole", "itemCount", "totalQuantity", "summary", "timestamp"]
+    },
+    "UserPreference": {
+      "title": "UserPreference",
+      "description": "Per-user notification sound, volume, and language preferences.",
+      "type": "object",
+      "properties": {
+        "soundId": { "type": "string", "enum": ["chime", "bell", "alert", "pulse", "melody", "silent"] },
+        "volume": { "type": "number" },
+        "language": { "type": "string", "enum": ["ckb", "ar", "kmr"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["soundId", "volume", "updatedAt"]
+    },
+    "AccountCredential": {
+      "title": "AccountCredential",
+      "description": "Protected admin-managed login credentials for representatives and assistants.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountType": { "type": "string", "enum": ["rep", "assistant"] },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-zA-Z0-9._-]+$" },
+        "authEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "password": { "type": "string", "minLength": 6, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "accountType", "username", "authEmail", "password", "updatedBy", "updatedAt"]
+    },
+    "LoginAlias": {
+      "title": "LoginAlias",
+      "description": "Exact-ID username to internal Firebase Auth email lookup for renamed accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["rep", "assistant"] },
+        "authEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "authEmail", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Administrator profiles keyed by Firebase Auth UID."
+    },
+    "/representatives/{repId}": {
+      "schema": { "$ref": "#/entities/Representative" },
+      "description": "Representative profiles and account status keyed by Firebase Auth UID."
+    },
+    "/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Central brand catalog managed by administrators."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Central product catalog belonging to brands."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/GlobalSettings" },
+      "description": "Central application settings (singleton document ID: global)."
+    },
+    "/daily_periods/{workingDate}": {
+      "schema": { "$ref": "#/entities/DailyPeriod" },
+      "description": "Submission window open/closed state keyed by YYYY-MM-DD."
+    },
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Daily product demand submissions keyed deterministically as {repId}_{workingDate}."
+    },
+    "/submissions/{submissionId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail for each submission."
+    },
+    "/cities/{cityId}": {
+      "schema": { "$ref": "#/entities/City" },
+      "description": "Registered cities managed in settings."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Real-time notifications for administrators when representatives submit orders."
+    },
+    "/user_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreference" },
+      "description": "Per-user notification sound and volume settings keyed by Firebase Auth UID."
+    },
+    "/account_credentials/{targetUid}": {
+      "schema": { "$ref": "#/entities/AccountCredential" },
+      "description": "Protected admin-managed credentials keyed by target user UID."
+    },
+    "/login_aliases/{aliasId}": {
+      "schema": { "$ref": "#/entities/LoginAlias" },
+      "description": "Exact-ID username alias mapping for login after username changes."
+    }
+  }
+}
